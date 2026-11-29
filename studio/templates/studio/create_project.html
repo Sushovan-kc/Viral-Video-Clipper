@@ -1,0 +1,14 @@
+{% extends "studio/base.html" %}
+{% block content %}
+<div class="narrow">
+  <p class="eyebrow">New project</p><h1>Create a video project</h1>
+  <form class="card form" method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {% if form.errors %}<div class="alert error">{{ form.errors }}</div>{% endif %}
+    <label>Project title {{ form.title }}</label>
+    <label>Source video (MP4, MKV, MOV, AVI) {{ form.video }}</label>
+    <label>AI-generated timestamp file (.txt) {{ form.timestamp_file }}</label>
+    <button class="button primary" type="submit">Upload and Continue</button>
+  </form>
+</div>
+{% endblock %}

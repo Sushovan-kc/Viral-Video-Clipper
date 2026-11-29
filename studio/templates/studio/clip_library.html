@@ -1,0 +1,22 @@
+{% extends "studio/base.html" %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">Clip library</p><h1>{{ project.title }}</h1></div>
+  <a class="button primary" href="{% url 'download_all' project.id %}">Download All</a>
+</div>
+<section class="library-grid">
+{% for clip in clips %}
+<article class="card library-card">
+  <h2>{{ clip.clip_title }}</h2>
+  <p>{{ clip.start_time }} - {{ clip.end_time }} ({{ clip.duration }} sec)</p>
+  {% if clip.video_file %}<video controls src="{{ clip.video_file.url }}"></video>{% endif %}
+  <div class="actions">
+    {% if clip.video_file %}<a class="button" href="{% url 'download_file' project.id clip.id 'video' %}">Download Video</a>{% endif %}
+    {% if clip.audio_file %}<a class="button" href="{% url 'download_file' project.id clip.id 'audio' %}">Download Audio</a>{% endif %}
+  </div>
+  <p><span class="status">{{ clip.video_status }}</span> <span class="status">{{ clip.audio_status }}</span></p>
+  {% if clip.error_message %}<p class="error-text">{{ clip.error_message|truncatechars:300 }}</p>{% endif %}
+</article>
+{% empty %}<article class="card"><p>No generated clips.</p></article>{% endfor %}
+</section>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "studio/base.html" %}
+{% block content %}
+<div class="narrow">
+  <p class="eyebrow">Extraction</p><h1>{{ project.title }}</h1>
+  <article class="card">
+    <div class="progress-head"><strong id="status">{{ project.status }}</strong><strong id="percent">0%</strong></div>
+    <div class="progress"><div id="bar" style="width:0%"></div></div>
+    <div id="clip-status" class="clip-status"></div>
+  </article>
+</div>
+<script>
+async function poll(){
+ const response=await fetch("{% url 'processing_status' project.id %}");
+ const data=await response.json();
+ document.getElementById('status').textContent=data.status;
+ document.getElementById('percent').textContent=data.percent+'%';
+ document.getElementById('bar').style.width=data.percent+'%';
+ document.getElementById('clip-status').innerHTML=data.clips.map(c=>`<div><strong>${c.title}</strong><span>Video: ${c.video_status}</span><span>Audio: ${c.audio_status}</span>${c.error?'<p class="error-text">'+c.error+'</p>':''}</div>`).join('');
+ if(['COMPLETED','COMPLETED_WITH_ERRORS','FAILED'].includes(data.status)){
+   setTimeout(()=>location.href="{% url 'clip_library' project.id %}",800);
+ }else setTimeout(poll,1000);
+}
+poll();
+</script>
+{% endblock %}

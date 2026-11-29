@@ -1,0 +1,69 @@
+{% extends "studio/base.html" %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">Clip review</p><h1>{{ project.title }}</h1></div>
+  <span class="status">{{ project.status }}</span>
+</div>
+<div class="review-layout">
+  <aside class="card preview-panel">
+    <h2>Source preview</h2>
+    {% if project.source_video %}<video controls src="{{ project.source_video.url }}"></video>{% endif %}
+    <dl class="metadata">
+      <div><dt>Duration</dt><dd>{{ project.video_duration|default:"-" }} sec</dd></div>
+      <div><dt>Resolution</dt><dd>{{ project.video_width }} x {{ project.video_height }}</dd></div>
+      <div><dt>Frame rate</dt><dd>{{ project.frame_rate|default:"-" }}</dd></div>
+      <div><dt>Video codec</dt><dd>{{ project.video_codec|default:"-" }}</dd></div>
+      <div><dt>Audio</dt><dd>{% if project.has_audio %}{{ project.audio_codec }}{% else %}Unavailable{% endif %}</dd></div>
+    </dl>
+  </aside>
+  <section class="review-main">
+    <form id="clip-form" method="post" action="{% url 'save_clips' project.id %}">
+      {% csrf_token %}
+      <div class="toolbar">
+        <button type="button" class="button" onclick="toggleAll(true)">Select all</button>
+        <button type="button" class="button" onclick="toggleAll(false)">Deselect all</button>
+        <button type="submit" class="button primary">Extract Selected Clips</button>
+      </div>
+      <div class="clip-list">
+        {% for clip in project.timestamps.all %}
+        <article class="card clip-row">
+          <input class="clip-check" type="checkbox" name="clip_ids" value="{{ clip.id }}" {% if clip.is_selected %}checked{% endif %}>
+          <div class="clip-fields">
+            <label>Clip {{ clip.clip_number }}
+              <input name="title_{{ clip.id }}" value="{{ clip.title }}" placeholder="Clip title">
+            </label>
+            <label>Start <input name="start_{{ clip.id }}" value="{{ clip.edited_start_time }}"></label>
+            <label>End <input name="end_{{ clip.id }}" value="{{ clip.edited_end_time }}"></label>
+          </div>
+          <div class="clip-actions">
+            <form method="post" action="{% url 'reset_clip' project.id clip.id %}">{% csrf_token %}<button class="button" type="submit">Reset</button></form>
+            <form method="post" action="{% url 'remove_clip' project.id clip.id %}" onsubmit="return confirm('Remove this clip?')">{% csrf_token %}<button class="button danger" type="submit">Remove</button></form>
+          </div>
+          {% if clip.validation_error %}<p class="error-text">{{ clip.validation_error }}</p>{% endif %}
+        </article>
+        {% empty %}<article class="card"><p>No valid timestamps were found.</p></article>{% endfor %}
+      </div>
+      <div id="manual-clips"></div>
+      <button type="button" class="button" onclick="addManualRow()">Add Manual Clip</button>
+    </form>
+
+    {% if project.invalid_entries %}
+    <section class="invalid-section">
+      <h2>Invalid timestamp entries</h2>
+      {% for entry in project.invalid_entries %}
+      <div class="invalid-row"><strong>Line {{ entry.line_number }}</strong><code>{{ entry.text }}</code><span>{{ entry.reason }}</span></div>
+      {% endfor %}
+    </section>
+    {% endif %}
+  </section>
+</div>
+<script>
+function toggleAll(checked){document.querySelectorAll('.clip-check').forEach(el => el.checked=checked)}
+function addManualRow(){
+ const host=document.getElementById('manual-clips');
+ const row=document.createElement('div'); row.className='card manual-row';
+ row.innerHTML='<input name="manual_title" placeholder="Clip title"><input name="manual_start" placeholder="Start (MM:SS)"><input name="manual_end" placeholder="End (MM:SS)"><button type="button" class="button danger" onclick="this.parentElement.remove()">Remove</button>';
+ host.appendChild(row);
+}
+</script>
+{% endblock %}

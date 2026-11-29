@@ -1,0 +1,26 @@
+{% extends "studio/base.html" %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">Workspace</p><h1>Projects</h1></div>
+</div>
+<section class="project-grid">
+  {% for project in projects %}
+  <article class="card project-card">
+    <div class="card-row"><h2>{{ project.title }}</h2><span class="status">{{ project.status }}</span></div>
+    <p>{{ project.clips.count }} generated clips</p>
+    <p class="muted">Created {{ project.created_at|date:"M d, Y H:i" }}</p>
+    <div class="actions">
+      <a class="button" href="{% url 'clip_review' project.id %}">Review</a>
+      {% if project.clips.exists or project.status == "PROCESSING" or project.status == "QUEUED" %}
+      <a class="button" href="{% url 'clip_library' project.id %}">Library</a>
+      {% endif %}
+      <form method="post" action="{% url 'delete_project' project.id %}" onsubmit="return confirm('Delete this project and all its files?')">
+        {% csrf_token %}<button class="button danger" type="submit">Delete</button>
+      </form>
+    </div>
+  </article>
+  {% empty %}
+  <article class="card"><h2>No projects yet</h2><p class="muted">Create your first video project to begin.</p></article>
+  {% endfor %}
+</section>
+{% endblock %}

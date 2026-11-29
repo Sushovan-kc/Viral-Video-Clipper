@@ -1,0 +1,43 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: >
+      sh -c "python manage.py migrate &&
+             python manage.py runserver 0.0.0.0:8000"
+    ports:
+      - "${VIRAL_CLIPPER_PORT:-8000}:8000"
+    environment:
+      DJANGO_DEBUG: "${DJANGO_DEBUG:-1}"
+      DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}"
+      DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:-django-insecure-docker-local-development-only}"
+      VIRALCLIPPER_DB_PATH: /app/data/db.sqlite3
+      VIRALCLIPPER_MEDIA_ROOT: /app/media
+    volumes:
+      - viralclipper_media:/app/media
+      - viralclipper_data:/app/data
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: python manage.py run_worker
+    environment:
+      DJANGO_DEBUG: "${DJANGO_DEBUG:-1}"
+      DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}"
+      DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:-django-insecure-docker-local-development-only}"
+      VIRALCLIPPER_DB_PATH: /app/data/db.sqlite3
+      VIRALCLIPPER_MEDIA_ROOT: /app/media
+    volumes:
+      - viralclipper_media:/app/media
+      - viralclipper_data:/app/data
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  viralclipper_media:
+  viralclipper_data:
