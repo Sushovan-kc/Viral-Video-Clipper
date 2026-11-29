@@ -1,0 +1,76 @@
+{% extends "studio/base.html" %}
+{% block title %}Convert to Short Format - Viral Clipper{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">Short-form conversion</p><h1>{{ clip.clip_title }}</h1></div>
+</div>
+<div class="review-layout">
+  <aside class="card preview-panel">
+    <h2>Original clip</h2>
+    {% if clip.video_file %}<video controls src="{{ clip.video_file.url }}"></video>{% endif %}
+    <h2>Proposed crop preview</h2>
+    <img id="crop-preview" src="{% url 'short_form_preview' project.id clip.id %}?position=0.5&aspect_ratio=9:16&manual_crop_position=0.5" alt="Proposed crop preview" style="width:100%;border-radius:8px">
+    <p class="muted">Face detection suggests candidates but cannot identify the active speaker.</p>
+  </aside>
+  <section>
+    <form class="card form" method="post">
+      {% csrf_token %}
+      <label>Aspect ratio
+        <select name="aspect_ratio" id="aspect-ratio">
+          <option value="9:16" selected>9:16 - 1080 x 1920</option>
+          <option value="1:1">1:1 - 1080 x 1080</option>
+          <option value="4:5">4:5 - 1080 x 1350</option>
+          <option value="16:9">16:9 - 1920 x 1080</option>
+        </select>
+      </label>
+      <label>Crop method
+        <select name="crop_mode">
+          <option value="AUTO">Automatic face/head tracking</option>
+          <option value="CENTER">Center crop</option>
+          <option value="LEFT">Left-aligned crop</option>
+          <option value="RIGHT">Right-aligned crop</option>
+          <option value="MANUAL">Manual crop positioning</option>
+        </select>
+      </label>
+      <label>Manual horizontal position: <span id="position-value">50%</span>
+        <input type="range" name="manual_crop_position" id="manual-position" min="0" max="1" step="0.01" value="0.5"
+          oninput="updatePreview()">
+      </label>
+      <label>Face tracking sample interval (seconds)
+        <input type="number" name="sample_interval" min="0.1" max="5" step="0.1" value="0.5">
+      </label>
+      <label>Detected face
+        <select name="selected_face_id">
+          <option value="">Automatic/default candidate</option>
+          {% for candidate in candidates %}
+          <option value="{{ candidate.id }}">Face {{ candidate.id|add:"1" }} (confidence {{ candidate.confidence|floatformat:2 }})</option>
+          {% empty %}
+          <option value="" disabled>No face detected during preview sampling</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button class="button primary" type="submit" onclick="return confirm('Start this short-form conversion?')">Start Conversion</button>
+    </form>
+    {% if conversions %}
+    <section class="card" style="margin-top:16px">
+      <h2>Previous conversion results</h2>
+      {% for conversion in conversions %}
+      <div class="actions">
+        <span class="status">{{ conversion.status }}</span>
+        {% if conversion.output_video %}<a class="button" href="{{ conversion.output_video.url }}" download>Download {{ conversion.aspect_ratio }}</a>{% endif %}
+      </div>
+      {% endfor %}
+    </section>
+    {% endif %}
+  </section>
+</div>
+<script>
+function updatePreview(){
+ const position=document.getElementById('manual-position');
+ document.getElementById('position-value').textContent=Math.round(position.value*100)+'%';
+ const aspect=document.getElementById('aspect-ratio').value;
+ document.getElementById('crop-preview').src="{% url 'short_form_preview' project.id clip.id %}?position=0.5&aspect_ratio="+encodeURIComponent(aspect)+"&manual_crop_position="+encodeURIComponent(position.value);
+}
+document.getElementById('aspect-ratio').addEventListener('change', updatePreview);
+</script>
+{% endblock %}

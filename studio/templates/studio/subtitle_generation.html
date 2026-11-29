@@ -1,0 +1,61 @@
+{% extends "studio/base.html" %}
+{% block title %}Generate Subtitles - Viral Clipper{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">Local speech recognition</p><h1>{{ clip.clip_title }}</h1></div>
+</div>
+<div class="review-layout">
+  <aside class="card preview-panel">
+    <h2>Extracted clip</h2>
+    {% if clip.video_file %}<video controls src="{{ clip.video_file.url }}"></video>{% endif %}
+  </aside>
+  <section>
+    <form class="card form" method="post" onsubmit="return confirm('Generate subtitles locally for this clip?')">
+      {% csrf_token %}
+      <label>Spoken language
+        <select name="language">
+          <option value="auto">Automatic detection</option>
+          <option value="en">English</option>
+          <option value="ne">Nepali</option>
+          <option value="hi">Hindi</option>
+          <option value="es">Spanish</option>
+          <option value="fr">French</option>
+          <option value="de">German</option>
+          <option value="zh">Chinese</option>
+          <option value="ja">Japanese</option>
+        </select>
+      </label>
+      <label>Whisper model
+        <select name="model_name">
+          <option value="base" selected>Base (default)</option>
+          <option value="tiny">Tiny - fastest</option>
+          <option value="small">Small - more accurate</option>
+        </select>
+      </label>
+      <label>Processing device
+        <select name="processing_device">
+          <option value="cpu" selected>CPU</option>
+          <option value="cuda">CUDA GPU</option>
+        </select>
+      </label>
+      <button class="button primary" type="submit">Generate Subtitles</button>
+    </form>
+    {% if jobs %}
+    <section class="card" style="margin-top:16px">
+      <h2>Subtitle versions</h2>
+      {% for job in jobs %}
+      <div class="actions" style="margin-bottom:8px">
+        <span class="status">{{ job.status }}</span>
+        <span>{{ job.model_name }} / {{ job.processing_device }}</span>
+        {% if job.status == "COMPLETED" %}
+        <a class="button" href="{% url 'subtitle_editor' project.id clip.id job.id %}">Review / Edit</a>
+        <a class="button" href="{% url 'download_subtitle' project.id clip.id job.id 'srt' %}">SRT</a>
+        <a class="button" href="{% url 'download_subtitle' project.id clip.id job.id 'vtt' %}">VTT</a>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </section>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -6,15 +6,28 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib import messages
 from django.core.files.storage import default_storage
-from django.http import FileResponse, JsonResponse
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from .forms import ProjectCreateForm
-from .models import VideoProject, ClipTimestamp, VideoClip
+from .models import (
+    VideoProject,
+    ClipTimestamp,
+    VideoClip,
+    ShortFormConversion,
+    SubtitleJob,
+    SubtitleFile,
+    SubtitleSegment,
+)
 from .services.ffprobe_service import probe_video
 from .services.timestamp_service import import_timestamp_file
 from .services.timestamp_validator import validate_range
+from .services.crop_service import ASPECT_RATIOS, validate_aspect_ratio
+from .services.crop_service import position_crop_window
+from .services.face_tracking_service import track_face
+from .services.subtitle_service import generate_srt, generate_vtt
+from .services.subtitle_service import parse_srt_file
 
 
 def dashboard(request):
@@ -30,11 +43,18 @@ def create_project(request):
         try:
             video = form.cleaned_data["video"]
             timestamp_file = form.cleaned_data["timestamp_file"]
+            full_video_srt = form.cleaned_data.get("full_video_srt")
             video_name = default_storage.save(f"uploads/project_{project.id}/source_{video.name}", video)
             timestamp_name = default_storage.save(f"uploads/project_{project.id}/timestamps_{timestamp_file.name}", timestamp_file)
             project.source_video.name = video_name
             project.timestamp_file.name = timestamp_name
-            project.save(update_fields=["source_video", "timestamp_file", "updated_at"])
+            if full_video_srt:
+                srt_name = default_storage.save(
+                    f"uploads/project_{project.id}/full_video_subtitles_{full_video_srt.name}",
+                    full_video_srt,
+                )
+                project.full_video_srt.name = srt_name
+            project.save(update_fields=["source_video", "timestamp_file", "full_video_srt", "updated_at"])
             metadata = probe_video(project.source_video.path)
             project.video_duration = metadata["duration"]
             project.video_width = metadata["width"]
@@ -44,6 +64,28 @@ def create_project(request):
             project.audio_codec = metadata["audio_codec"]
             project.has_audio = metadata["has_audio"]
             project.save(update_fields=["video_duration", "video_width", "video_height", "frame_rate", "video_codec", "audio_codec", "has_audio", "updated_at"])
+            if project.full_video_srt:
+                try:
+                    _segments, invalid_entries = parse_srt_file(project.full_video_srt.path)
+                    if invalid_entries:
+                        project.srt_validation_status = "VALID_WITH_ERRORS"
+                        project.srt_validation_error = "; ".join(
+                            f"Entry {entry['block']}: {entry['reason']}"
+                            for entry in invalid_entries[:20]
+                        )
+                    else:
+                        project.srt_validation_status = "VALID"
+                        project.srt_validation_error = ""
+                except Exception as exc:
+                    project.srt_validation_status = "INVALID"
+                    project.srt_validation_error = str(exc)
+                    project.full_video_srt = None
+            project.save(update_fields=[
+                "full_video_srt",
+                "srt_validation_status",
+                "srt_validation_error",
+                "updated_at",
+            ])
             import_timestamp_file(project)
             return redirect("clip_review", project_id=project.id)
         except Exception as exc:
@@ -181,6 +223,13 @@ def download_all(request, project_id):
                 path = Path(settings.MEDIA_ROOT) / str(field.name)
                 if path.exists():
                     archive.write(path, arcname=path.name)
+        vertical_dir = Path(settings.MEDIA_ROOT) / "outputs" / f"project_{project.id}" / "vertical"
+        subtitle_dir = Path(settings.MEDIA_ROOT) / "outputs" / f"project_{project.id}" / "subtitles"
+        for directory in (vertical_dir, subtitle_dir):
+            if directory.exists():
+                for path in directory.iterdir():
+                    if path.is_file():
+                        archive.write(path, arcname=f"{directory.name}/{path.name}")
     output.seek(0)
     return FileResponse(output, as_attachment=True, filename=f"project_{project.id}_clips.zip")
 
@@ -197,3 +246,352 @@ def delete_project(request, project_id):
             shutil.rmtree(directory)
     project.delete()
     return redirect("dashboard")
+
+
+@require_POST
+def rename_project(request, project_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    title = request.POST.get("title", "").strip()[:200]
+    if title:
+        project.title = title
+        project.save(update_fields=["title", "updated_at"])
+    return redirect("dashboard")
+
+
+def project_details(request, project_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clips = project.clips.select_related("clip_timestamp").prefetch_related(
+        "short_conversions",
+        "subtitle_jobs",
+        "subtitle_files",
+    )
+    return render(request, "studio/project_details.html", {
+        "project": project,
+        "clips": clips,
+    })
+
+
+@require_POST
+def rename_clip(request, project_id, clip_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project)
+    title = request.POST.get("title", "").strip()[:300]
+    if title:
+        clip.clip_title = title
+        clip.save(update_fields=["clip_title", "updated_at"])
+    return redirect("clip_library", project_id=project.id)
+
+
+@require_POST
+def delete_clip(request, project_id, clip_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project)
+    for field in (clip.video_file, clip.audio_file):
+        if field:
+            path = Path(settings.MEDIA_ROOT) / str(field.name)
+            if path.exists():
+                path.unlink(missing_ok=True)
+    for conversion in clip.short_conversions.all():
+        if conversion.output_video:
+            path = Path(settings.MEDIA_ROOT) / str(conversion.output_video.name)
+            if path.exists():
+                path.unlink(missing_ok=True)
+    for subtitle in clip.subtitle_files.all():
+        if subtitle.file:
+            path = Path(settings.MEDIA_ROOT) / str(subtitle.file.name)
+            if path.exists():
+                path.unlink(missing_ok=True)
+    clip.delete()
+    return redirect("clip_library", project_id=project.id)
+
+
+@require_POST
+def delete_converted_video(request, project_id, clip_id, conversion_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project)
+    conversion = get_object_or_404(ShortFormConversion, id=conversion_id, clip=clip)
+    if conversion.output_video:
+        path = Path(settings.MEDIA_ROOT) / str(conversion.output_video.name)
+        if path.exists():
+            path.unlink(missing_ok=True)
+        conversion.output_video = ""
+    conversion.status = ShortFormConversion.Status.SKIPPED
+    conversion.progress = 0
+    conversion.save(update_fields=["output_video", "status", "progress", "updated_at"])
+    return redirect("clip_library", project_id=project.id)
+
+
+@require_POST
+def delete_subtitle_file(request, project_id, clip_id, subtitle_file_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project)
+    subtitle = get_object_or_404(SubtitleFile, id=subtitle_file_id, project=project, clip=clip)
+    if subtitle.file:
+        path = Path(settings.MEDIA_ROOT) / str(subtitle.file.name)
+        if path.exists():
+            path.unlink(missing_ok=True)
+    subtitle.delete()
+    return redirect("clip_library", project_id=project.id)
+
+
+def download_subtitle_file(request, project_id, clip_id, subtitle_file_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project)
+    subtitle = get_object_or_404(SubtitleFile, id=subtitle_file_id, project=project, clip=clip)
+    if not subtitle.file:
+        return redirect("clip_library", project_id=project.id)
+    path = Path(settings.MEDIA_ROOT) / str(subtitle.file.name)
+    if not path.exists():
+        return redirect("clip_library", project_id=project.id)
+    return FileResponse(path.open("rb"), as_attachment=True, filename=path.name)
+
+
+def conversion_status(request, project_id, clip_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project)
+    conversion = clip.short_conversions.order_by("-created_at", "-id").first()
+    if not conversion:
+        return JsonResponse({"status": "NOT_STARTED", "progress": 0})
+    return JsonResponse({
+        "status": conversion.status,
+        "progress": conversion.progress,
+        "error": conversion.error_message,
+        "output": conversion.output_video.url if conversion.output_video else None,
+    })
+
+
+def short_form(request, project_id, clip_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project, video_status=VideoClip.Status.COMPLETED)
+
+    candidates = []
+    if request.method == "GET":
+        try:
+            source = Path(settings.MEDIA_ROOT) / str(clip.video_file.name)
+            tracking = track_face(source, sample_interval=1.0)
+            candidates = tracking["candidates"]
+        except Exception:
+            candidates = []
+
+    if request.method == "POST":
+        aspect_ratio = request.POST.get("aspect_ratio", "9:16")
+        crop_mode = request.POST.get("crop_mode", "AUTO").upper()
+        try:
+            validate_aspect_ratio(aspect_ratio)
+        except ValueError as exc:
+            messages.error(request, str(exc))
+            return redirect("short_form", project_id=project.id, clip_id=clip.id)
+        if crop_mode not in {"AUTO", "CENTER", "LEFT", "RIGHT", "MANUAL"}:
+            messages.error(request, "Invalid crop mode.")
+            return redirect("short_form", project_id=project.id, clip_id=clip.id)
+        manual_position = max(0.0, min(1.0, float(request.POST.get("manual_crop_position", "0.5"))))
+        selected_face = request.POST.get("selected_face_id")
+        selected_face_id = int(selected_face) if selected_face and selected_face.isdigit() else None
+        sample_interval = max(0.1, min(5.0, float(request.POST.get("sample_interval", "0.5"))))
+        conversion = ShortFormConversion.objects.create(
+            clip=clip,
+            aspect_ratio=aspect_ratio,
+            output_width=ASPECT_RATIOS[aspect_ratio][0],
+            output_height=ASPECT_RATIOS[aspect_ratio][1],
+            crop_mode=crop_mode,
+            selected_face_id=selected_face_id,
+            manual_crop_position=manual_position,
+            tracking_settings={
+                "sample_interval": sample_interval,
+                "smoothing_alpha": 0.20,
+            },
+            status=ShortFormConversion.Status.PENDING,
+        )
+        return redirect("processing_v2", project_id=project.id, clip_id=clip.id, job_type="conversion", job_id=conversion.id)
+
+    return render(request, "studio/short_form.html", {
+        "project": project,
+        "clip": clip,
+        "aspect_ratios": ASPECT_RATIOS,
+        "candidates": candidates,
+        "conversions": clip.short_conversions.all(),
+    })
+
+
+def short_form_preview(request, project_id, clip_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project)
+    source = Path(settings.MEDIA_ROOT) / str(clip.video_file.name)
+    if not source.exists():
+        return HttpResponse(status=404)
+
+    try:
+        import cv2
+        capture = cv2.VideoCapture(str(source))
+        frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        frame_index = int(frame_count * max(0.0, min(1.0, float(request.GET.get("position", "0.5")))))
+        capture.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
+        ok, frame = capture.read()
+        capture.release()
+        if not ok:
+            return HttpResponse(status=404)
+
+        aspect_ratio = request.GET.get("aspect_ratio", "9:16")
+        if aspect_ratio not in ASPECT_RATIOS:
+            aspect_ratio = "9:16"
+        manual_position = max(0.0, min(1.0, float(request.GET.get("manual_crop_position", "0.5"))))
+        height, width = frame.shape[:2]
+        window = position_crop_window(width, height, aspect_ratio, manual_position)
+        overlay = frame.copy()
+        cv2.rectangle(
+            overlay,
+            (window.x, window.y),
+            (window.x + window.width, window.y + window.height),
+            (124, 92, 255),
+            3,
+        )
+        _, encoded = cv2.imencode(".jpg", overlay)
+        return HttpResponse(encoded.tobytes(), content_type="image/jpeg")
+    except Exception as exc:
+        return HttpResponse(str(exc), status=500)
+
+
+def processing_v2(request, project_id, clip_id, job_type, job_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project)
+    if job_type == "conversion":
+        job = get_object_or_404(ShortFormConversion, id=job_id, clip=clip)
+    else:
+        job = get_object_or_404(SubtitleJob, id=job_id, clip=clip)
+    return render(request, "studio/processing_v2.html", {
+        "project": project,
+        "clip": clip,
+        "job": job,
+        "job_type": job_type,
+    })
+
+
+def processing_v2_status(request, project_id, clip_id, job_type, job_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project)
+    if job_type == "conversion":
+        job = get_object_or_404(ShortFormConversion, id=job_id, clip=clip)
+        output_url = job.output_video.url if job.output_video else None
+    else:
+        job = get_object_or_404(SubtitleJob, id=job_id, clip=clip)
+        output_url = None
+    return JsonResponse({
+        "status": job.status,
+        "progress": job.progress,
+        "error": job.error_message,
+        "output": output_url,
+    })
+
+
+def subtitle_generation(request, project_id, clip_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project, video_status=VideoClip.Status.COMPLETED)
+    if request.method == "POST":
+        model_name = request.POST.get("model_name", "base").lower()
+        language = request.POST.get("language", "auto").lower()
+        processing_device = request.POST.get("processing_device", "cpu").lower()
+        if model_name not in {"tiny", "base", "small"}:
+            messages.error(request, "Unsupported Whisper model.")
+            return redirect("subtitle_generation", project_id=project.id, clip_id=clip.id)
+        if processing_device not in {"cpu", "cuda"}:
+            messages.error(request, "Unsupported processing device.")
+            return redirect("subtitle_generation", project_id=project.id, clip_id=clip.id)
+        job = SubtitleJob.objects.create(
+            clip=clip,
+            model_name=model_name,
+            language=language,
+            processing_device=processing_device,
+            status=SubtitleJob.Status.PENDING,
+        )
+        return redirect("processing_v2", project_id=project.id, clip_id=clip.id, job_type="subtitle", job_id=job.id)
+    return render(request, "studio/subtitle_generation.html", {
+        "project": project,
+        "clip": clip,
+        "jobs": clip.subtitle_jobs.all(),
+    })
+
+
+def subtitle_editor(request, project_id, clip_id, job_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project)
+    job = get_object_or_404(SubtitleJob, id=job_id, clip=clip)
+    if request.method == "POST":
+        job.segments.all().delete()
+        order = 1
+        for key in sorted(request.POST.keys()):
+            if not key.startswith("text_"):
+                continue
+            segment_id = key.removeprefix("text_")
+            if request.POST.get(f"delete_{segment_id}") == "on":
+                continue
+            start_value = request.POST.get(f"start_{segment_id}", "")
+            end_value = request.POST.get(f"end_{segment_id}", "")
+            text = request.POST.get(key, "").strip()
+            try:
+                start = float(start_value)
+                end = float(end_value)
+                if start < 0 or end <= start or not text:
+                    continue
+            except ValueError:
+                continue
+            job.segments.create(
+                start_time=start,
+                end_time=end,
+                text=text,
+                segment_order=order,
+            )
+            order += 1
+
+        manual_starts = request.POST.getlist("manual_start")
+        manual_ends = request.POST.getlist("manual_end")
+        manual_texts = request.POST.getlist("manual_text")
+        for start_value, end_value, text in zip(manual_starts, manual_ends, manual_texts):
+            try:
+                start = float(start_value)
+                end = float(end_value)
+                if start < 0 or end <= start or not text.strip():
+                    continue
+            except ValueError:
+                continue
+            job.segments.create(
+                start_time=start,
+                end_time=end,
+                text=text.strip(),
+                segment_order=order,
+            )
+            order += 1
+
+        subtitle_dir = Path(settings.MEDIA_ROOT) / "outputs" / f"project_{project.id}" / "subtitles"
+        subtitle_dir.mkdir(parents=True, exist_ok=True)
+        base_name = f"clip_{clip.id:03d}_{job.id:03d}"
+        segment_dicts = [
+            {"start": float(segment.start_time), "end": float(segment.end_time), "text": segment.text}
+            for segment in job.segments.all()
+        ]
+        generate_srt(segment_dicts, subtitle_dir / f"{base_name}.srt")
+        generate_vtt(segment_dicts, subtitle_dir / f"{base_name}.vtt")
+        messages.success(request, "Subtitle segments and export files updated.")
+        return redirect("subtitle_editor", project_id=project.id, clip_id=clip.id, job_id=job.id)
+    return render(request, "studio/subtitle_editor.html", {
+        "project": project,
+        "clip": clip,
+        "job": job,
+    })
+
+
+def download_subtitle(request, project_id, clip_id, job_id, file_type):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project)
+    job = get_object_or_404(SubtitleJob, id=job_id, clip=clip)
+    if file_type not in {"srt", "vtt"}:
+        return redirect("subtitle_editor", project_id=project.id, clip_id=clip.id, job_id=job.id)
+    path = (
+        Path(settings.MEDIA_ROOT)
+        / "outputs"
+        / f"project_{project.id}"
+        / "subtitles"
+        / f"clip_{clip.id:03d}_{job.id:03d}.{file_type}"
+    )
+    if not path.exists():
+        return redirect("subtitle_editor", project_id=project.id, clip_id=clip.id, job_id=job.id)
+    return FileResponse(path.open("rb"), as_attachment=True, filename=path.name)

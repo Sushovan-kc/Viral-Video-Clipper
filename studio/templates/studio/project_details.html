@@ -1,0 +1,42 @@
+{% extends "studio/base.html" %}
+{% block title %}{{ project.title }} - Project Details{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">Project details</p><h1>{{ project.title }}</h1></div>
+  <div class="actions">
+    <a class="button" href="{% url 'clip_review' project.id %}">Previous: Review Timestamps</a>
+    <a class="button primary" href="{% url 'clip_library' project.id %}">Open Clip Library</a>
+  </div>
+</div>
+<article class="card">
+  <dl class="metadata">
+    <div><dt>Status</dt><dd>{{ project.status }}</dd></div>
+    <div><dt>Created</dt><dd>{{ project.created_at|date:"M d, Y H:i" }}</dd></div>
+    <div><dt>Updated</dt><dd>{{ project.updated_at|date:"M d, Y H:i" }}</dd></div>
+    <div><dt>Duration</dt><dd>{{ project.video_duration }} seconds</dd></div>
+    <div><dt>Resolution</dt><dd>{{ project.video_width }} x {{ project.video_height }}</dd></div>
+    <div><dt>Source video</dt><dd>{{ project.source_video.name }}</dd></div>
+    <div><dt>Timestamp file</dt><dd>{{ project.timestamp_file.name|default:"Not available" }}</dd></div>
+    <div><dt>Full-video SRT</dt><dd>{{ project.full_video_srt.name|default:"Not uploaded" }}</dd></div>
+  </dl>
+  {% if project.srt_validation_status != "NOT_PROVIDED" %}
+  <p><strong>SRT status:</strong> {{ project.srt_validation_status }}</p>
+  {% if project.srt_validation_error %}<p class="error-text">{{ project.srt_validation_error }}</p>{% endif %}
+  {% endif %}
+</article>
+<section style="margin-top:16px">
+  <h2>Clips</h2>
+  <div class="clip-list">
+  {% for clip in clips %}
+  <article class="card clip-row">
+    <strong>{{ clip.clip_title }}</strong>
+    <div>
+      <p>{{ clip.start_time }} - {{ clip.end_time }} ({{ clip.duration }} seconds)</p>
+      <p>Video: {{ clip.video_status }} | Audio: {{ clip.audio_status }}</p>
+      <p>Conversions: {{ clip.short_conversions.count }} | Subtitle jobs: {{ clip.subtitle_jobs.count }}</p>
+    </div>
+  </article>
+  {% empty %}<article class="card">No extracted clips yet.</article>{% endfor %}
+  </div>
+</section>
+{% endblock %}

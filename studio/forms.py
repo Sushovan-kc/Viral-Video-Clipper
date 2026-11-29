@@ -6,6 +6,7 @@ class ProjectCreateForm(forms.Form):
     title = forms.CharField(max_length=200)
     video = forms.FileField()
     timestamp_file = forms.FileField()
+    full_video_srt = forms.FileField(required=False)
 
     def clean_title(self):
         return " ".join(self.cleaned_data["title"].split())
@@ -28,4 +29,16 @@ class ProjectCreateForm(forms.Form):
             raise forms.ValidationError("The timestamp file is too large.")
         if not upload.name.lower().endswith(".txt"):
             raise forms.ValidationError("Only .txt timestamp files are supported.")
+        return upload
+
+    def clean_full_video_srt(self):
+        upload = self.cleaned_data.get("full_video_srt")
+        if not upload:
+            return None
+        if upload.size <= 0:
+            raise forms.ValidationError("The full-video SRT file is empty.")
+        if upload.size > 5 * 1024 * 1024:
+            raise forms.ValidationError("The full-video SRT file is too large.")
+        if not upload.name.lower().endswith(".srt"):
+            raise forms.ValidationError("Only .srt subtitle files are supported.")
         return upload

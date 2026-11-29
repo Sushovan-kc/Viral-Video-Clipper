@@ -9,13 +9,21 @@
     <div class="card-row"><h2>{{ project.title }}</h2><span class="status">{{ project.status }}</span></div>
     <p>{{ project.clips.count }} generated clips</p>
     <p class="muted">Created {{ project.created_at|date:"M d, Y H:i" }}</p>
+    <p class="muted">Updated {{ project.updated_at|date:"M d, Y H:i" }}</p>
+    {% if project.source_video %}<p class="muted">{{ project.source_video.name|cut:"uploads/" }}</p>{% endif %}
     <div class="actions">
+      <a class="button primary" href="{% url 'project_details' project.id %}">Open Project</a>
       <a class="button" href="{% url 'clip_review' project.id %}">Review</a>
       {% if project.clips.exists or project.status == "PROCESSING" or project.status == "QUEUED" %}
       <a class="button" href="{% url 'clip_library' project.id %}">Library</a>
       {% endif %}
       <form method="post" action="{% url 'delete_project' project.id %}" onsubmit="return confirm('Delete this project and all its files?')">
         {% csrf_token %}<button class="button danger" type="submit">Delete</button>
+      </form>
+      <form method="post" action="{% url 'rename_project' project.id %}">
+        {% csrf_token %}
+        <input name="title" value="{{ project.title }}" aria-label="Project title">
+        <button class="button" type="submit">Rename</button>
       </form>
     </div>
   </article>

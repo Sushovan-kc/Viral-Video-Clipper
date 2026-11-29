@@ -18,6 +18,11 @@ Pillow>=10.0
 python-dotenv>=1.0
 tqdm>=4.66
 
+# V2 local processing
+mediapipe>=0.10
+opencv-python>=4.10
+faster-whisper>=1.1
+
 # Testing
 pytest>=8.0
 pytest-django>=4.8

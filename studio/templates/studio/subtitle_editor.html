@@ -1,0 +1,50 @@
+{% extends "studio/base.html" %}
+{% block title %}Subtitle Editor - Viral Clipper{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">Subtitle review</p><h1>{{ clip.clip_title }}</h1></div>
+  {% if job.status == "COMPLETED" %}
+  <div class="actions">
+    <a class="button" href="{% url 'download_subtitle' project.id clip.id job.id 'srt' %}">Download SRT</a>
+    <a class="button" href="{% url 'download_subtitle' project.id clip.id job.id 'vtt' %}">Download VTT</a>
+  </div>
+  {% endif %}
+</div>
+<form method="post" class="card">
+  {% csrf_token %}
+  <div class="clip-list">
+  {% for segment in job.segments.all %}
+  <article class="card clip-row">
+    <strong>{{ forloop.counter }}</strong>
+    <div class="clip-fields">
+      <label>Start
+        <input name="start_{{ segment.id }}" value="{{ segment.start_time }}">
+      </label>
+      <label>End
+        <input name="end_{{ segment.id }}" value="{{ segment.end_time }}">
+      </label>
+      <label>Text
+        <input name="text_{{ segment.id }}" value="{{ segment.text }}">
+      </label>
+    </div>
+    <label><input type="checkbox" name="delete_{{ segment.id }}"> Delete</label>
+  </article>
+  {% empty %}
+  <p class="muted">No subtitle segments are available.</p>
+  {% endfor %}
+  </div>
+  <div id="manual-subtitles"></div>
+  <div class="actions" style="margin-top:16px">
+    <button type="button" class="button" onclick="addSubtitle()">Add Subtitle Segment</button>
+    <button type="submit" class="button primary">Save and Export</button>
+  </div>
+</form>
+<script>
+function addSubtitle(){
+ const host=document.getElementById('manual-subtitles');
+ const row=document.createElement('div');row.className='card manual-row';
+ row.innerHTML='<input name="manual_start" placeholder="Start seconds"><input name="manual_end" placeholder="End seconds"><input name="manual_text" placeholder="Subtitle text">';
+ host.appendChild(row);
+}
+</script>
+{% endblock %}

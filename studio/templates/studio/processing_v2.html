@@ -1,0 +1,36 @@
+{% extends "studio/base.html" %}
+{% block title %}V2 Processing - Viral Clipper{% endblock %}
+{% block content %}
+<div class="narrow">
+  <p class="eyebrow">{{ job_type|title }} processing</p>
+  <h1>{{ clip.clip_title }}</h1>
+  <article class="card">
+    <div class="progress-head">
+      <strong id="status">{{ job.status }}</strong>
+      <strong id="percent">{{ job.progress }}%</strong>
+    </div>
+    <div class="progress"><div id="bar" style="width:{{ job.progress }}%"></div></div>
+    <p id="error" class="error-text">{{ job.error_message }}</p>
+  </article>
+</div>
+<script>
+async function poll(){
+ const response=await fetch("{% url 'processing_v2_status' project.id clip.id job_type job.id %}");
+ const data=await response.json();
+ document.getElementById('status').textContent=data.status;
+ document.getElementById('percent').textContent=data.progress+'%';
+ document.getElementById('bar').style.width=data.progress+'%';
+ document.getElementById('error').textContent=data.error||'';
+ if(['COMPLETED','FAILED'].includes(data.status)){
+   setTimeout(()=>{
+     {% if job_type == "subtitle" %}
+       location.href="{% url 'subtitle_editor' project.id clip.id job.id %}";
+     {% else %}
+       location.href="{% url 'clip_library' project.id %}";
+     {% endif %}
+   },900);
+ }else setTimeout(poll,1000);
+}
+poll();
+</script>
+{% endblock %}

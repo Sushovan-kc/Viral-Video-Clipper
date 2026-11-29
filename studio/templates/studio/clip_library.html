@@ -8,13 +8,59 @@
 {% for clip in clips %}
 <article class="card library-card">
   <h2>{{ clip.clip_title }}</h2>
+  <form method="post" action="{% url 'rename_clip' project.id clip.id %}" style="margin-bottom:8px">
+    {% csrf_token %}
+    <input name="title" value="{{ clip.clip_title }}" aria-label="Clip title">
+    <button class="button" type="submit">Rename clip</button>
+  </form>
   <p>{{ clip.start_time }} - {{ clip.end_time }} ({{ clip.duration }} sec)</p>
   {% if clip.video_file %}<video controls src="{{ clip.video_file.url }}"></video>{% endif %}
   <div class="actions">
     {% if clip.video_file %}<a class="button" href="{% url 'download_file' project.id clip.id 'video' %}">Download Video</a>{% endif %}
     {% if clip.audio_file %}<a class="button" href="{% url 'download_file' project.id clip.id 'audio' %}">Download Audio</a>{% endif %}
+    <a class="button primary" href="{% url 'short_form' project.id clip.id %}">Convert to Short Format</a>
+    <a class="button" href="{% url 'subtitle_generation' project.id clip.id %}">Generate Subtitles</a>
+    <form method="post" action="{% url 'delete_clip' project.id clip.id %}" onsubmit="return confirm('Delete this clip and its video, audio, conversions, and subtitles?')">
+      {% csrf_token %}<button class="button danger" type="submit">Delete Clip</button>
+    </form>
   </div>
   <p><span class="status">{{ clip.video_status }}</span> <span class="status">{{ clip.audio_status }}</span></p>
+  {% if clip.subtitle_files.all %}
+  <div class="v2-status">
+    <p><strong>Uploaded/full-video SRT outputs:</strong></p>
+    {% for subtitle in clip.subtitle_files.all %}
+      <div class="actions" style="margin:6px 0">
+        <span class="status">{{ subtitle.source_type }} {{ subtitle.format }}</span>
+        <a class="button" href="{% url 'download_subtitle_file' project.id clip.id subtitle.id %}">Download</a>
+        <form method="post" action="{% url 'delete_subtitle_file' project.id clip.id subtitle.id %}" onsubmit="return confirm('Delete this subtitle file only?')">
+          {% csrf_token %}<button class="button danger" type="submit">Delete</button>
+        </form>
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <div class="v2-status">
+    <p><strong>Short-form conversion:</strong>
+      {% if clip.short_conversions.all %}
+        {% for conversion in clip.short_conversions.all|slice:":1" %}
+          {{ conversion.status }}
+          {% if conversion.output_video %}<a href="{{ conversion.output_video.url }}" download>Download converted video</a>{% endif %}
+        {% endfor %}
+      {% else %}NOT STARTED{% endif %}
+    </p>
+    <p><strong>Subtitle generation:</strong>
+      {% if clip.subtitle_jobs.all %}
+        {% for job in clip.subtitle_jobs.all|slice:":1" %}
+          {{ job.status }}
+          {% if job.status == "COMPLETED" %}
+            <a href="{% url 'subtitle_editor' project.id clip.id job.id %}">Review subtitles</a>
+            <a href="{% url 'download_subtitle' project.id clip.id job.id 'srt' %}">SRT</a>
+            <a href="{% url 'download_subtitle' project.id clip.id job.id 'vtt' %}">VTT</a>
+          {% endif %}
+        {% endfor %}
+      {% else %}NOT STARTED{% endif %}
+    </p>
+  </div>
   {% if clip.error_message %}<p class="error-text">{{ clip.error_message|truncatechars:300 }}</p>{% endif %}
 </article>
 {% empty %}<article class="card"><p>No generated clips.</p></article>{% endfor %}
