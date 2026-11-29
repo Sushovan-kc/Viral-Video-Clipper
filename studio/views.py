@@ -31,8 +31,34 @@ from .services.subtitle_service import parse_srt_file
 
 
 def dashboard(request):
-    projects = VideoProject.objects.prefetch_related("clips").order_by("-created_at")
-    return render(request, "studio/dashboard.html", {"projects": projects})
+    projects = VideoProject.objects.prefetch_related(
+        "clips",
+        "clips__short_conversions",
+        "clips__subtitle_files",
+    ).order_by("-updated_at")
+    search = request.GET.get("q", "").strip()
+    if search:
+        projects = projects.filter(title__icontains=search)
+    for project in projects:
+        project.completed_clip_count = project.clips.filter(
+            video_status=VideoClip.Status.COMPLETED
+        ).count()
+        project.short_count = ShortFormConversion.objects.filter(
+            clip__project=project,
+            status=ShortFormConversion.Status.COMPLETED,
+        ).count()
+        project.subtitle_count = SubtitleFile.objects.filter(project=project).count()
+    all_clips = VideoClip.objects.filter(project__in=projects)
+    stats = {
+        "projects": projects.count(),
+        "clips": all_clips.count(),
+        "shorts": ShortFormConversion.objects.filter(
+            clip__project__in=projects,
+            status=ShortFormConversion.Status.COMPLETED,
+        ).count(),
+        "subtitles": SubtitleFile.objects.filter(project__in=projects).count(),
+    }
+    return render(request, "studio/dashboard.html", {"projects": projects, "stats": stats})
 
 
 def create_project(request):
@@ -197,7 +223,114 @@ def processing_status(request, project_id):
 
 def clip_library(request, project_id):
     project = get_object_or_404(VideoProject, id=project_id)
-    return render(request, "studio/clip_library.html", {"project": project, "clips": project.clips.order_by("id")})
+    clips = project.clips.filter(video_status=VideoClip.Status.COMPLETED).select_related(
+        "clip_timestamp"
+    ).prefetch_related(
+        "short_conversions",
+        "subtitle_jobs",
+        "subtitle_files",
+    )
+    search = request.GET.get("q", "").strip()
+    sort = request.GET.get("sort", "number")
+    filter_type = request.GET.get("filter", "all")
+    if search:
+        clips = clips.filter(clip_title__icontains=search)
+    if filter_type == "shorts":
+        clips = clips.filter(short_conversions__status=ShortFormConversion.Status.COMPLETED).distinct()
+    elif filter_type == "subtitles":
+        clips = clips.filter(subtitle_files__status=SubtitleFile.Status.COMPLETED).distinct()
+    if sort == "title":
+        clips = clips.order_by("clip_title")
+    elif sort == "duration":
+        clips = clips.order_by("-duration")
+    elif sort == "recent":
+        clips = clips.order_by("-created_at")
+    else:
+        clips = clips.order_by("id")
+    return render(request, "studio/clip_library.html", {
+        "project": project,
+        "clips": clips,
+        "sort": sort,
+        "filter": filter_type,
+        "search": search,
+    })
+
+
+def clip_detail(request, project_id, clip_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(
+        VideoClip.objects.select_related("clip_timestamp").prefetch_related(
+            "short_conversions",
+            "subtitle_jobs",
+            "subtitle_files",
+        ),
+        id=clip_id,
+        project=project,
+    )
+    return render(request, "studio/clip_detail.html", {
+        "project": project,
+        "clip": clip,
+    })
+
+
+def short_clips(request, project_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    conversions = ShortFormConversion.objects.select_related("clip").filter(
+        clip__project=project,
+        status=ShortFormConversion.Status.COMPLETED,
+        output_video__isnull=False,
+    ).exclude(output_video="")
+    aspect_ratio = request.GET.get("aspect_ratio")
+    filter_type = request.GET.get("filter")
+    sort = request.GET.get("sort", "recent")
+    if aspect_ratio:
+        conversions = conversions.filter(aspect_ratio=aspect_ratio)
+    if filter_type == "clip":
+        clip_id = request.GET.get("clip")
+        if clip_id:
+            conversions = conversions.filter(clip_id=clip_id)
+    if filter_type == "subtitles":
+        conversions = conversions.filter(clip__subtitle_files__status=SubtitleFile.Status.COMPLETED).distinct()
+    if sort == "clip":
+        conversions = conversions.order_by("clip_id", "-created_at")
+    else:
+        conversions = conversions.order_by("-created_at")
+    return render(request, "studio/short_clips.html", {
+        "project": project,
+        "conversions": conversions,
+        "clips": project.clips.all(),
+        "aspect_ratio": aspect_ratio,
+        "filter": filter_type,
+        "sort": sort,
+    })
+
+
+def subtitles(request, project_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    subtitle_files = SubtitleFile.objects.select_related("clip").filter(project=project)
+    format_type = request.GET.get("format")
+    source_type = request.GET.get("source")
+    clip_id = request.GET.get("clip")
+    sort = request.GET.get("sort", "recent")
+    if format_type:
+        subtitle_files = subtitle_files.filter(format=format_type.upper())
+    if source_type:
+        subtitle_files = subtitle_files.filter(source_type=source_type.upper())
+    if clip_id:
+        subtitle_files = subtitle_files.filter(clip_id=clip_id)
+    if sort == "clip":
+        subtitle_files = subtitle_files.order_by("clip_id", "-created_at")
+    else:
+        subtitle_files = subtitle_files.order_by("-created_at")
+    return render(request, "studio/subtitles.html", {
+        "project": project,
+        "subtitle_files": subtitle_files,
+        "clips": project.clips.all(),
+        "format": format_type,
+        "source": source_type,
+        "clip": clip_id,
+        "sort": sort,
+    })
 
 
 def download_file(request, project_id, clip_id, file_type):
@@ -214,24 +347,93 @@ def download_file(request, project_id, clip_id, file_type):
 
 def download_all(request, project_id):
     project = get_object_or_404(VideoProject, id=project_id)
+    safe_project_name = "".join(
+        character if character.isalnum() or character in "._- " else "_"
+        for character in project.title
+    ).strip()[:80] or f"Project_{project.id}"
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
         for clip in project.clips.all():
-            for field in (clip.video_file, clip.audio_file):
+            clip_number = clip.clip_timestamp.clip_number if clip.clip_timestamp else clip.id
+            clip_folder = f"Clip_{clip_number:03d}"
+            if clip.video_file:
+                path = Path(settings.MEDIA_ROOT) / str(clip.video_file.name)
+                if path.exists():
+                    archive.write(path, arcname=f"{safe_project_name}/Original_Clips/{clip_folder}/{path.name}")
+            if clip.audio_file:
+                path = Path(settings.MEDIA_ROOT) / str(clip.audio_file.name)
+                if path.exists():
+                    archive.write(path, arcname=f"{safe_project_name}/Audio/{clip_folder}/{path.name}")
+            for conversion in clip.short_conversions.filter(status=ShortFormConversion.Status.COMPLETED):
+                if conversion.output_video:
+                    path = Path(settings.MEDIA_ROOT) / str(conversion.output_video.name)
+                    if path.exists():
+                        aspect_folder = conversion.aspect_ratio.replace(":", "x")
+                        archive.write(
+                            path,
+                            arcname=f"{safe_project_name}/Short_Clips/{aspect_folder}/{clip_folder}/{path.name}",
+                        )
+            for subtitle in clip.subtitle_files.filter(status=SubtitleFile.Status.COMPLETED):
+                if subtitle.file:
+                    path = Path(settings.MEDIA_ROOT) / str(subtitle.file.name)
+                    if path.exists():
+                        archive.write(
+                            path,
+                            arcname=f"{safe_project_name}/Subtitles/{clip_folder}/{path.name}",
+                        )
+    output.seek(0)
+    filename = f"{safe_project_name}_outputs.zip"
+    return FileResponse(output, as_attachment=True, filename=filename)
+
+
+@require_POST
+def download_clip_media(request, project_id, clip_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project)
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        for field in (clip.video_file, clip.audio_file):
+            if field:
+                path = Path(settings.MEDIA_ROOT) / str(field.name)
                 if not field:
                     continue
-                path = Path(settings.MEDIA_ROOT) / str(field.name)
                 if path.exists():
                     archive.write(path, arcname=path.name)
-        vertical_dir = Path(settings.MEDIA_ROOT) / "outputs" / f"project_{project.id}" / "vertical"
-        subtitle_dir = Path(settings.MEDIA_ROOT) / "outputs" / f"project_{project.id}" / "subtitles"
-        for directory in (vertical_dir, subtitle_dir):
-            if directory.exists():
-                for path in directory.iterdir():
-                    if path.is_file():
-                        archive.write(path, arcname=f"{directory.name}/{path.name}")
     output.seek(0)
-    return FileResponse(output, as_attachment=True, filename=f"project_{project.id}_clips.zip")
+    return FileResponse(output, as_attachment=True, filename=f"clip_{clip.id}_video_audio.zip")
+
+
+def download_conversion(request, project_id, clip_id, conversion_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project)
+    conversion = get_object_or_404(ShortFormConversion, id=conversion_id, clip=clip)
+    if not conversion.output_video:
+        return redirect("clip_detail", project_id=project.id, clip_id=clip.id)
+    path = Path(settings.MEDIA_ROOT) / str(conversion.output_video.name)
+    if not path.exists():
+        return redirect("clip_detail", project_id=project.id, clip_id=clip.id)
+    return FileResponse(path.open("rb"), as_attachment=True, filename=path.name)
+
+
+@require_POST
+def download_conversion_with_subtitle(request, project_id, clip_id, conversion_id):
+    project = get_object_or_404(VideoProject, id=project_id)
+    clip = get_object_or_404(VideoClip, id=clip_id, project=project)
+    conversion = get_object_or_404(ShortFormConversion, id=conversion_id, clip=clip)
+    format_type = request.POST.get("format", "SRT").upper()
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        if conversion.output_video:
+            video_path = Path(settings.MEDIA_ROOT) / str(conversion.output_video.name)
+            if video_path.exists():
+                archive.write(video_path, arcname=video_path.name)
+        subtitle = clip.subtitle_files.filter(format=format_type, status=SubtitleFile.Status.COMPLETED).order_by("-created_at").first()
+        if subtitle and subtitle.file:
+            subtitle_path = Path(settings.MEDIA_ROOT) / str(subtitle.file.name)
+            if subtitle_path.exists():
+                archive.write(subtitle_path, arcname=subtitle_path.name)
+    output.seek(0)
+    return FileResponse(output, as_attachment=True, filename=f"clip_{clip.id}_{conversion.aspect_ratio.replace(':', 'x')}_with_subtitles.zip")
 
 
 @require_POST

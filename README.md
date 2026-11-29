@@ -60,6 +60,16 @@ Project creation optionally accepts a full-video `.srt` file. After extraction, 
 
 Subtitle generation now extracts the clip to a temporary 16 kHz mono WAV before running Faster-Whisper, which avoids direct-mp4 compatibility failures. CUDA failures fall back to CPU transcription when possible.
 
+## V2.2 media workspace
+
+The dashboard now shows real project, clip, short-video, and subtitle totals. Each project includes Overview, All Clips, Short Clips, and Subtitles sections. Clip details show original video/audio, all generated short-form versions, and associated subtitles.
+
+FFmpeg generates posters for extracted clips and completed short-form outputs under `media/thumbnails/`. Project and output downloads use validated Django ownership checks and organized ZIP directory structures.
+
+## Short-form troubleshooting
+
+Automatic tracking uses the legacy MediaPipe API when available and otherwise falls back to OpenCV face detection. Conversion rendering uses a single validated crop window, avoiding invalid dynamic FFmpeg filter expressions. Set the crop mode to Center, Left, Right, or Manual to bypass tracking completely.
+
 ## Tests
 
 ```powershell

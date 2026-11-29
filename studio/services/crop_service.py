@@ -38,6 +38,10 @@ def calculate_crop_window(source_width, source_height, aspect_ratio):
         height = round(width / target_ratio)
     width = max(2, min(source_width, width))
     height = max(2, min(source_height, height))
+    if width % 2:
+        width -= 1
+    if height % 2:
+        height -= 1
     return validate_crop_window(CropWindow(0, 0, width, height), source_width, source_height)
 
 

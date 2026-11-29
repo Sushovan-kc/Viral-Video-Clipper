@@ -1,6 +1,13 @@
 {% extends "studio/base.html" %}
 {% block title %}{{ project.title }} - Project Details{% endblock %}
 {% block content %}
+<nav class="project-nav">
+  <a class="active" href="{% url 'project_details' project.id %}">Overview</a>
+  <a href="{% url 'clip_library' project.id %}">All Clips</a>
+  <a href="{% url 'short_clips' project.id %}">Short Clips</a>
+  <a href="{% url 'subtitles' project.id %}">Subtitles</a>
+  <a href="{% url 'dashboard' %}">Dashboard</a>
+</nav>
 <div class="page-heading">
   <div><p class="eyebrow">Project details</p><h1>{{ project.title }}</h1></div>
   <div class="actions">

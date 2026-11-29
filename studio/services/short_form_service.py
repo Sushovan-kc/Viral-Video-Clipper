@@ -7,8 +7,27 @@ from django.conf import settings
 from studio.utils.ffmpeg_utils import ffmpeg_executable, run_ffmpeg, sanitize_filename
 from .crop_service import ASPECT_RATIOS, position_crop_window
 from .face_tracking_service import track_face
+from .thumbnail_service import generate_thumbnail
 
 logger = logging.getLogger(__name__)
+
+
+def _tracked_face_position(times, positions, source_width, source_height, aspect_ratio):
+    if not positions:
+        return position_crop_window(
+            source_width,
+            source_height,
+            aspect_ratio,
+            0.5,
+        ).x
+    median_position = sorted(float(position) for position in positions)[len(positions) // 2]
+    window = position_crop_window(
+        source_width,
+        source_height,
+        aspect_ratio,
+        median_position,
+    )
+    return window.x
 
 
 def _crop_expression(times, positions, source_width, source_height, aspect_ratio):
@@ -64,14 +83,13 @@ def convert_to_short(project, clip, conversion):
             sample_interval=float(settings_json.get("sample_interval", 0.5)),
             selected_face_id=conversion.selected_face_id,
         )
-        times = tracking["times"]
-        positions = tracking["positions"]
-        if times:
-            x_expression = _crop_expression(times, positions, source_width, source_height, conversion.aspect_ratio)
-        else:
-            x_expression = str(position_crop_window(
-                source_width, source_height, conversion.aspect_ratio, 0.5
-            ).x)
+        x_expression = str(_tracked_face_position(
+            tracking["times"],
+            tracking["positions"],
+            source_width,
+            source_height,
+            conversion.aspect_ratio,
+        ))
     elif crop_mode == "LEFT":
         x_expression = str(position_crop_window(
             source_width, source_height, conversion.aspect_ratio, 0.0
@@ -125,4 +143,13 @@ def convert_to_short(project, clip, conversion):
         raise RuntimeError("Short-form conversion did not create a valid output file.")
     temp_file.replace(final_file)
     conversion.output_video.name = str(final_file.relative_to(settings.MEDIA_ROOT)).replace("\\", "/")
+    try:
+        thumbnail = generate_thumbnail(
+            final_file,
+            f"project_{project.id}/short_clips",
+            f"clip_{clip.id:03d}_{conversion.aspect_ratio.replace(':', 'x')}",
+        )
+        conversion.thumbnail.name = str(thumbnail.relative_to(settings.MEDIA_ROOT)).replace("\\", "/")
+    except Exception as exc:
+        logger.warning("Short-form thumbnail failed for conversion %s: %s", conversion.id, exc)
     return conversion

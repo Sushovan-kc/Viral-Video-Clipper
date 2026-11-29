@@ -1,0 +1,40 @@
+{% extends "studio/base.html" %}
+{% block title %}Short Clips - {{ project.title }}{% endblock %}
+{% block content %}
+<nav class="project-nav">
+  <a href="{% url 'project_details' project.id %}">Overview</a>
+  <a href="{% url 'clip_library' project.id %}">All Clips</a>
+  <a class="active" href="{% url 'short_clips' project.id %}">Short Clips</a>
+  <a href="{% url 'subtitles' project.id %}">Subtitles</a>
+</nav>
+<div class="page-heading"><div><p class="eyebrow">Project workspace</p><h1>Short Clips</h1></div></div>
+<form class="toolbar filter-bar" method="get">
+  <select name="aspect_ratio">
+    <option value="">All aspect ratios</option>
+    <option value="9:16" {% if aspect_ratio == "9:16" %}selected{% endif %}>9:16</option>
+    <option value="1:1" {% if aspect_ratio == "1:1" %}selected{% endif %}>1:1</option>
+    <option value="4:5" {% if aspect_ratio == "4:5" %}selected{% endif %}>4:5</option>
+    <option value="16:9" {% if aspect_ratio == "16:9" %}selected{% endif %}>16:9</option>
+  </select>
+  <select name="clip"><option value="">All original clips</option>{% for clip in clips %}<option value="{{ clip.id }}">{{ clip.clip_title }}</option>{% endfor %}</select>
+  <select name="filter"><option value="">All</option><option value="subtitles" {% if filter == "subtitles" %}selected{% endif %}>With subtitles</option></select>
+  <select name="sort"><option value="recent" {% if sort == "recent" %}selected{% endif %}>Recently created</option><option value="clip" {% if sort == "clip" %}selected{% endif %}>Clip number</option></select>
+  <button class="button" type="submit">Filter</button>
+</form>
+<section class="library-grid">
+{% for conversion in conversions %}
+<article class="card library-card">
+  {% if conversion.thumbnail %}<img class="media-thumbnail" src="{{ conversion.thumbnail.url }}" alt="Short clip thumbnail">{% endif %}
+  <h2>{{ conversion.aspect_ratio }} · {{ conversion.output_width }} x {{ conversion.output_height }}</h2>
+  <p class="muted">{{ conversion.clip.clip_title }} · {{ conversion.created_at|date:"M d, Y H:i" }}</p>
+  <video controls preload="metadata" {% if conversion.thumbnail %}poster="{{ conversion.thumbnail.url }}"{% endif %} src="{{ conversion.output_video.url }}"></video>
+  <div class="actions">
+    <a class="button" href="{% url 'clip_detail' project.id conversion.clip.id %}">Open Original Clip</a>
+    <a class="button" href="{% url 'download_conversion' project.id conversion.clip.id conversion.id %}">Download Video</a>
+  </div>
+</article>
+{% empty %}
+<article class="card empty-card"><h2>No short-form videos</h2><p>Open All Clips and generate a 9:16, 1:1, 4:5, or 16:9 version.</p><a class="button primary" href="{% url 'clip_library' project.id %}">Open All Clips</a></article>
+{% endfor %}
+</section>
+{% endblock %}

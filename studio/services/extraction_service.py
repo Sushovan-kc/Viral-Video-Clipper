@@ -5,6 +5,7 @@ from django.db import close_old_connections
 
 from studio.models import VideoClip
 from studio.utils.ffmpeg_utils import ffmpeg_executable, sanitize_filename, run_ffmpeg
+from studio.services.thumbnail_service import generate_thumbnail
 
 
 def extract_project_clip(project, clip):
@@ -69,5 +70,25 @@ def extract_project_clip(project, clip):
             audio_error = audio_result.stderr.strip()[-4000:] or "MP3 extraction failed."
             clip.error_message = (clip.error_message + "\n" if clip.error_message else "") + audio_error
     clip.save(update_fields=["audio_file", "audio_status", "error_message", "updated_at"])
+    if clip.video_status == "COMPLETED":
+        try:
+            thumbnail = generate_thumbnail(
+                final_video,
+                f"project_{project.id}/clips",
+                f"clip_{clip.id:03d}",
+            )
+            clip.thumbnail.name = str(thumbnail.relative_to(settings.MEDIA_ROOT)).replace("\\", "/")
+            clip.save(update_fields=["thumbnail", "updated_at"])
+            if not project.thumbnail:
+                project_thumbnail = generate_thumbnail(
+                    project.source_video.path,
+                    f"project_{project.id}",
+                    "project",
+                )
+                project.thumbnail.name = str(project_thumbnail.relative_to(settings.MEDIA_ROOT)).replace("\\", "/")
+                project.save(update_fields=["thumbnail", "updated_at"])
+        except Exception as exc:
+            clip.error_message = (clip.error_message + "\n" if clip.error_message else "") + f"Thumbnail: {exc}"
+            clip.save(update_fields=["error_message", "updated_at"])
     close_old_connections()
     return clip

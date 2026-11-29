@@ -1,21 +1,47 @@
 {% extends "studio/base.html" %}
 {% block content %}
+<nav class="project-nav">
+  <a href="{% url 'project_details' project.id %}">Overview</a>
+  <a class="active" href="{% url 'clip_library' project.id %}">All Clips</a>
+  <a href="{% url 'short_clips' project.id %}">Short Clips</a>
+  <a href="{% url 'subtitles' project.id %}">Subtitles</a>
+</nav>
 <div class="page-heading">
   <div><p class="eyebrow">Clip library</p><h1>{{ project.title }}</h1></div>
   <a class="button primary" href="{% url 'download_all' project.id %}">Download All</a>
 </div>
+<form class="toolbar filter-bar" method="get">
+  <input name="q" value="{{ search }}" placeholder="Search clips">
+  <select name="sort">
+    <option value="number" {% if sort == "number" %}selected{% endif %}>Clip number</option>
+    <option value="title" {% if sort == "title" %}selected{% endif %}>Title</option>
+    <option value="duration" {% if sort == "duration" %}selected{% endif %}>Duration</option>
+    <option value="recent" {% if sort == "recent" %}selected{% endif %}>Recently created</option>
+  </select>
+  <select name="filter">
+    <option value="all" {% if filter == "all" %}selected{% endif %}>All clips</option>
+    <option value="shorts" {% if filter == "shorts" %}selected{% endif %}>With short versions</option>
+    <option value="subtitles" {% if filter == "subtitles" %}selected{% endif %}>With subtitles</option>
+  </select>
+  <button class="button" type="submit">Apply</button>
+</form>
 <section class="library-grid">
 {% for clip in clips %}
 <article class="card library-card">
+  {% if clip.thumbnail %}
+  <img class="media-thumbnail" src="{{ clip.thumbnail.url }}" alt="{{ clip.clip_title }} thumbnail">
+  {% endif %}
   <h2>{{ clip.clip_title }}</h2>
+  <p class="muted">Clip {{ clip.id }} · {{ clip.duration }} seconds</p>
   <form method="post" action="{% url 'rename_clip' project.id clip.id %}" style="margin-bottom:8px">
     {% csrf_token %}
     <input name="title" value="{{ clip.clip_title }}" aria-label="Clip title">
     <button class="button" type="submit">Rename clip</button>
   </form>
   <p>{{ clip.start_time }} - {{ clip.end_time }} ({{ clip.duration }} sec)</p>
-  {% if clip.video_file %}<video controls src="{{ clip.video_file.url }}"></video>{% endif %}
+  {% if clip.video_file %}<video controls preload="metadata" {% if clip.thumbnail %}poster="{{ clip.thumbnail.url }}"{% endif %} src="{{ clip.video_file.url }}"></video>{% endif %}
   <div class="actions">
+    <a class="button primary" href="{% url 'clip_detail' project.id clip.id %}">Open Clip Details</a>
     {% if clip.video_file %}<a class="button" href="{% url 'download_file' project.id clip.id 'video' %}">Download Video</a>{% endif %}
     {% if clip.audio_file %}<a class="button" href="{% url 'download_file' project.id clip.id 'audio' %}">Download Audio</a>{% endif %}
     <a class="button primary" href="{% url 'short_form' project.id clip.id %}">Convert to Short Format</a>

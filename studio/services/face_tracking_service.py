@@ -11,28 +11,27 @@ logger = logging.getLogger(__name__)
 def detect_faces(frame):
     try:
         import mediapipe as mp
-        mp_face_detection = mp.solutions.face_detection
-        with mp_face_detection.FaceDetection(model_selection=0, min_detection_confidence=0.5) as detector:
-            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            result = detector.process(rgb)
-            candidates = []
-            if result.detections:
-                height, width = frame.shape[:2]
-                for face_id, detection in enumerate(result.detections):
-                    box = detection.location_data.relative_bounding_box
-                    candidates.append({
-                        "id": face_id,
-                        "center_x": (box.xmin + box.width / 2) * width,
-                        "center_y": (box.ymin + box.height / 2) * height,
-                        "confidence": float(detection.score[0]),
-                        "width": box.width * width,
-                        "height": box.height * height,
-                    })
-            return candidates
-    except ImportError:
-        logger.warning("MediaPipe is unavailable; using OpenCV face detection.")
-    except Exception as exc:
-        logger.warning("MediaPipe face detection failed: %s", exc)
+        if hasattr(mp, "solutions"):
+            mp_face_detection = mp.solutions.face_detection
+            with mp_face_detection.FaceDetection(model_selection=0, min_detection_confidence=0.5) as detector:
+                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                result = detector.process(rgb)
+                candidates = []
+                if result.detections:
+                    height, width = frame.shape[:2]
+                    for face_id, detection in enumerate(result.detections):
+                        box = detection.location_data.relative_bounding_box
+                        candidates.append({
+                            "id": face_id,
+                            "center_x": (box.xmin + box.width / 2) * width,
+                            "center_y": (box.ymin + box.height / 2) * height,
+                            "confidence": float(detection.score[0]),
+                            "width": box.width * width,
+                            "height": box.height * height,
+                        })
+                return candidates
+    except Exception:
+        logger.debug("MediaPipe unavailable or incompatible; using OpenCV fallback.")
 
     cascade_path = getattr(cv2.data, "haarcascades", "")
     cascade_file = f"{cascade_path}/haarcascade_frontalface_default.xml"

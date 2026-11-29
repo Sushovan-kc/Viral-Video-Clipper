@@ -1,0 +1,90 @@
+{% extends "studio/base.html" %}
+{% block title %}{{ clip.clip_title }} - Viral Clipper{% endblock %}
+{% block content %}
+<nav class="project-nav">
+  <a href="{% url 'project_details' project.id %}">Overview</a>
+  <a class="active" href="{% url 'clip_library' project.id %}">All Clips</a>
+  <a href="{% url 'short_clips' project.id %}">Short Clips</a>
+  <a href="{% url 'subtitles' project.id %}">Subtitles</a>
+</nav>
+<div class="page-heading">
+  <div><p class="eyebrow">Clip details</p><h1>{{ clip.clip_title }}</h1></div>
+  <a class="button" href="{% url 'clip_library' project.id %}">Back to All Clips</a>
+</div>
+<div class="detail-grid">
+  <article class="card media-panel">
+    <h2>Original extracted clip</h2>
+    {% if clip.video_file %}
+    <video class="large-player" controls preload="metadata" {% if clip.thumbnail %}poster="{{ clip.thumbnail.url }}"{% endif %} src="{{ clip.video_file.url }}"></video>
+    {% endif %}
+    <dl class="metadata">
+      <div><dt>Duration</dt><dd>{{ clip.duration }} seconds</dd></div>
+      <div><dt>Range</dt><dd>{{ clip.start_time }} - {{ clip.end_time }}</dd></div>
+      <div><dt>Video status</dt><dd>{{ clip.video_status }}</dd></div>
+    </dl>
+    <div class="actions">
+      {% if clip.video_file %}<a class="button" href="{% url 'download_file' project.id clip.id 'video' %}">Download Original Video</a>{% endif %}
+      {% if clip.audio_file %}<a class="button" href="{% url 'download_file' project.id clip.id 'audio' %}">Download Audio</a>{% endif %}
+      <form method="post" action="{% url 'download_clip_media' project.id clip.id %}">
+        {% csrf_token %}<button class="button" type="submit">Download Video + Audio ZIP</button>
+      </form>
+    </div>
+  </article>
+  <aside class="card management-panel">
+    <h2>Clip management</h2>
+    <form class="form" method="post" action="{% url 'rename_clip' project.id clip.id %}">
+      {% csrf_token %}
+      <input name="title" value="{{ clip.clip_title }}" aria-label="Clip title">
+      <button class="button" type="submit">Rename Clip</button>
+    </form>
+    <div class="actions">
+      <a class="button primary" href="{% url 'short_form' project.id clip.id %}">Generate Short Version</a>
+      <a class="button" href="{% url 'subtitle_generation' project.id clip.id %}">Generate Subtitles</a>
+    </div>
+  </aside>
+</div>
+<section class="section-block">
+  <div class="section-heading"><div><p class="eyebrow">Versions</p><h2>Short-form videos</h2></div></div>
+  <div class="library-grid">
+  {% for conversion in clip.short_conversions.all %}
+    {% if conversion.output_video %}
+    <article class="card library-card">
+      {% if conversion.thumbnail %}<img class="media-thumbnail" src="{{ conversion.thumbnail.url }}" alt="{{ conversion.aspect_ratio }} thumbnail">{% endif %}
+      <h3>{{ conversion.aspect_ratio }} · {{ conversion.output_width }} x {{ conversion.output_height }}</h3>
+      <p class="muted">Created {{ conversion.created_at|date:"M d, Y H:i" }}</p>
+      <video controls preload="metadata" {% if conversion.thumbnail %}poster="{{ conversion.thumbnail.url }}"{% endif %} src="{{ conversion.output_video.url }}"></video>
+      <div class="actions">
+        <a class="button" href="{% url 'download_conversion' project.id clip.id conversion.id %}">Download Video</a>
+        <form method="post" action="{% url 'download_conversion_with_subtitle' project.id clip.id conversion.id %}">
+          {% csrf_token %}
+          <select name="format"><option>SRT</option><option>VTT</option></select>
+          <button class="button" type="submit">Video + Subtitles</button>
+        </form>
+        <form method="post" action="{% url 'delete_converted_video' project.id clip.id conversion.id %}" onsubmit="return confirm('Delete this converted video?')">
+          {% csrf_token %}<button class="button danger" type="submit">Delete</button>
+        </form>
+      </div>
+    </article>
+    {% endif %}
+  {% empty %}
+    <article class="card empty-card"><h3>No short-form versions</h3><p>Convert this clip to a vertical, square, portrait, or landscape format.</p><a class="button primary" href="{% url 'short_form' project.id clip.id %}">Convert</a></article>
+  {% endfor %}
+  </div>
+</section>
+<section class="section-block">
+  <div class="section-heading"><div><p class="eyebrow">Captions</p><h2>Associated subtitles</h2></div></div>
+  <div class="subtitle-list">
+  {% for subtitle in clip.subtitle_files.all %}
+    <article class="card subtitle-row">
+      <div><strong>{{ subtitle.file.name|cut:"/" }}</strong><p class="muted">{{ subtitle.source_type }} · {{ subtitle.format }} · {{ subtitle.created_at|date:"M d, Y H:i" }}</p></div>
+      <div class="actions">
+        <a class="button" href="{% url 'download_subtitle_file' project.id clip.id subtitle.id %}">Download {{ subtitle.format }}</a>
+        <form method="post" action="{% url 'delete_subtitle_file' project.id clip.id subtitle.id %}" onsubmit="return confirm('Delete this subtitle file?')">{% csrf_token %}<button class="button danger" type="submit">Delete</button></form>
+      </div>
+    </article>
+  {% empty %}
+    <article class="card empty-card"><h3>No subtitle files</h3><p>Generate subtitles or extract them from the uploaded full-video SRT.</p><a class="button" href="{% url 'subtitle_generation' project.id clip.id %}">Generate Subtitles</a></article>
+  {% endfor %}
+  </div>
+</section>
+{% endblock %}

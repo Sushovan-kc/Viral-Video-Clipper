@@ -1,0 +1,35 @@
+{% extends "studio/base.html" %}
+{% block title %}Subtitles - {{ project.title }}{% endblock %}
+{% block content %}
+<nav class="project-nav">
+  <a href="{% url 'project_details' project.id %}">Overview</a>
+  <a href="{% url 'clip_library' project.id %}">All Clips</a>
+  <a href="{% url 'short_clips' project.id %}">Short Clips</a>
+  <a class="active" href="{% url 'subtitles' project.id %}">Subtitles</a>
+</nav>
+<div class="page-heading"><div><p class="eyebrow">Project workspace</p><h1>Subtitles</h1></div></div>
+<form class="toolbar filter-bar" method="get">
+  <select name="format"><option value="">All formats</option><option value="srt" {% if format == "srt" %}selected{% endif %}>SRT</option><option value="vtt" {% if format == "vtt" %}selected{% endif %}>VTT</option></select>
+  <select name="source"><option value="">All sources</option><option value="uploaded_srt" {% if source == "uploaded_srt" %}selected{% endif %}>Uploaded SRT</option><option value="whisper" {% if source == "whisper" %}selected{% endif %}>Faster-Whisper</option></select>
+  <select name="clip"><option value="">All clips</option>{% for item in clips %}<option value="{{ item.id }}" {% if clip == item.id|stringformat:"s" %}selected{% endif %}>{{ item.clip_title }}</option>{% endfor %}</select>
+  <select name="sort"><option value="recent" {% if sort == "recent" %}selected{% endif %}>Recently created</option><option value="clip" {% if sort == "clip" %}selected{% endif %}>Clip number</option></select>
+  <button class="button" type="submit">Filter</button>
+</form>
+<section class="subtitle-list">
+{% for subtitle in subtitle_files %}
+<article class="card subtitle-row">
+  <div>
+    <strong>{{ subtitle.file.name|cut:"/" }}</strong>
+    <p class="muted">{{ subtitle.clip.clip_title }} · {{ subtitle.source_type }} · {{ subtitle.format }}</p>
+    <p class="muted">Created {{ subtitle.created_at|date:"M d, Y H:i" }}</p>
+  </div>
+  <div class="actions">
+    <a class="button" href="{% url 'clip_detail' project.id subtitle.clip.id %}">Open Clip</a>
+    <a class="button" href="{% url 'download_subtitle_file' project.id subtitle.clip.id subtitle.id %}">Download {{ subtitle.format }}</a>
+  </div>
+</article>
+{% empty %}
+<article class="card empty-card"><h2>No subtitle files</h2><p>Generate local subtitles or upload a full-video SRT when creating a project.</p><a class="button primary" href="{% url 'clip_library' project.id %}">Open All Clips</a></article>
+{% endfor %}
+</section>
+{% endblock %}

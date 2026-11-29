@@ -1,13 +1,25 @@
 {% extends "studio/base.html" %}
 {% block content %}
 <div class="page-heading">
-  <div><p class="eyebrow">Workspace</p><h1>Projects</h1></div>
+  <div><p class="eyebrow">Media workspace</p><h1>Projects</h1></div>
+  <a class="button primary" href="{% url 'create_project' %}">Create New Project</a>
 </div>
+<section class="stats-grid">
+  <article class="stat-card"><span>Projects</span><strong>{{ stats.projects }}</strong></article>
+  <article class="stat-card"><span>Extracted clips</span><strong>{{ stats.clips }}</strong></article>
+  <article class="stat-card"><span>Short-form videos</span><strong>{{ stats.shorts }}</strong></article>
+  <article class="stat-card"><span>Subtitle files</span><strong>{{ stats.subtitles }}</strong></article>
+</section>
+<form class="search-bar" method="get">
+  <input name="q" value="{{ request.GET.q }}" placeholder="Search projects">
+  <button class="button" type="submit">Search</button>
+</form>
 <section class="project-grid">
   {% for project in projects %}
   <article class="card project-card">
+    {% if project.thumbnail %}<img class="project-thumbnail" src="{{ project.thumbnail.url }}" alt="{{ project.title }} thumbnail">{% endif %}
     <div class="card-row"><h2>{{ project.title }}</h2><span class="status">{{ project.status }}</span></div>
-    <p>{{ project.clips.count }} generated clips</p>
+    <p>{{ project.completed_clip_count }} completed clips · {{ project.short_count }} short clips · {{ project.subtitle_count }} subtitle files</p>
     <p class="muted">Created {{ project.created_at|date:"M d, Y H:i" }}</p>
     <p class="muted">Updated {{ project.updated_at|date:"M d, Y H:i" }}</p>
     {% if project.source_video %}<p class="muted">{{ project.source_video.name|cut:"uploads/" }}</p>{% endif %}

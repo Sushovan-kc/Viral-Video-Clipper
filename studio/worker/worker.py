@@ -173,7 +173,7 @@ def process_short_conversion(conversion_id):
         convert_to_short(conversion.clip.project, conversion.clip, conversion)
         conversion.progress = 100
         conversion.status = ShortFormConversion.Status.COMPLETED
-        conversion.save(update_fields=["output_video", "status", "progress", "updated_at"])
+        conversion.save(update_fields=["output_video", "thumbnail", "status", "progress", "updated_at"])
     except Exception as exc:
         conversion.status = ShortFormConversion.Status.FAILED
         conversion.progress = 0

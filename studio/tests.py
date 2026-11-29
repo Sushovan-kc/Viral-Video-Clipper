@@ -189,3 +189,28 @@ class Version2Tests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.clip.refresh_from_db()
         self.assertEqual(self.clip.clip_title, "Renamed clip")
+
+    def test_media_workspace_routes(self):
+        dashboard = self.client.get("/")
+        self.assertEqual(dashboard.status_code, 200)
+        all_clips = self.client.get(f"/projects/{self.project.id}/library/")
+        self.assertEqual(all_clips.status_code, 200)
+        detail = self.client.get(f"/projects/{self.project.id}/clips/{self.clip.id}/")
+        self.assertEqual(detail.status_code, 200)
+        short_clips = self.client.get(f"/projects/{self.project.id}/short-clips/")
+        self.assertEqual(short_clips.status_code, 200)
+        subtitles = self.client.get(f"/projects/{self.project.id}/subtitles/")
+        self.assertEqual(subtitles.status_code, 200)
+
+    def test_short_form_filter_and_crop_are_valid(self):
+        from .services.crop_service import calculate_crop_window
+        window = calculate_crop_window(1920, 1080, "9:16")
+        self.assertEqual(window.width % 2, 0)
+        self.assertEqual(window.height % 2, 0)
+        conversion = ShortFormConversion.objects.create(
+            clip=self.clip,
+            aspect_ratio="9:16",
+            crop_mode="CENTER",
+            status=ShortFormConversion.Status.PENDING,
+        )
+        self.assertEqual(conversion.status, ShortFormConversion.Status.PENDING)
